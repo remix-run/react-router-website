@@ -38,6 +38,10 @@ export default async function handleRequest(
   routerContext: EntryContext,
   _loadContext: RouterContextProvider,
 ) {
+  if (responseStatusCode >= 400) {
+    responseHeaders.set("Cache-Control", CACHE_CONTROL.none);
+  }
+
   // https://httpwg.org/specs/rfc9110.html#HEAD
   if (request.method.toUpperCase() === "HEAD") {
     return new Response(null, {
