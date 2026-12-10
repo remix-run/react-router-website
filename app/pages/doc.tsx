@@ -29,16 +29,24 @@ export async function loader({ url, params }: Route.LoaderArgs) {
   });
   if (!tags) throw toDocErrorResponse(new Error("No tags"));
   let latestVersion = getLatestMajorVersions(tags)[0];
-  let { ref, refParam } = resolveRef(splat, latestVersion);
-  let editRef = ref === latestVersion ? "main" : undefined;
-
-  const { slug, githubPath, githubEditPath } = buildDocPaths(
-    url.pathname,
-    splat,
-    ref,
-    refParam,
-    { editRef },
-  );
+  let ref: string;
+  let refParam: string | undefined;
+  let slug: string;
+  let githubPath: string;
+  let githubEditPath: string | undefined;
+  try {
+    ({ ref, refParam } = resolveRef(splat, latestVersion, tags));
+    let editRef = ref === latestVersion ? "main" : undefined;
+    ({ slug, githubPath, githubEditPath } = buildDocPaths(
+      url.pathname,
+      splat,
+      ref,
+      refParam,
+      { editRef },
+    ));
+  } catch (error) {
+    throw toDocErrorResponse(error);
+  }
 
   let doc = await getRepoDoc(ref, slug).catch((error) => {
     throw toDocErrorResponse(error);

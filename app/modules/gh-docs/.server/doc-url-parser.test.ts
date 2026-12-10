@@ -1,58 +1,104 @@
 import { describe, it, expect } from "vitest";
 import { resolveRef, buildDocPaths } from "./doc-url-parser";
+import { DocNotFoundError } from "./errors";
 
 const LATEST = "7.15.1";
+const ALLOWED_TAGS = ["v6.2.0", "6.28.0", "6.30.3", LATEST];
 
 describe("resolveRef", () => {
   it("returns the default ref when there is no URL segment", () => {
-    expect(resolveRef("start/modes", LATEST)).toEqual({ ref: LATEST });
-    expect(resolveRef("", LATEST)).toEqual({ ref: LATEST });
-    expect(resolveRef(undefined, LATEST)).toEqual({ ref: LATEST });
+    expect(resolveRef("start/modes", LATEST, ALLOWED_TAGS)).toEqual({
+      ref: LATEST,
+    });
+    expect(resolveRef("", LATEST, ALLOWED_TAGS)).toEqual({ ref: LATEST });
+    expect(resolveRef(undefined, LATEST, ALLOWED_TAGS)).toEqual({
+      ref: LATEST,
+    });
   });
 
   it("maps /main to the main branch", () => {
-    expect(resolveRef("main/start/modes", LATEST)).toEqual({
+    expect(resolveRef("main/start/modes", LATEST, ALLOWED_TAGS)).toEqual({
       ref: "main",
       refParam: "main",
     });
-    expect(resolveRef("main", LATEST)).toEqual({
+    expect(resolveRef("main", LATEST, ALLOWED_TAGS)).toEqual({
       ref: "main",
       refParam: "main",
     });
   });
 
-  it("passes local through", () => {
-    expect(resolveRef("local/home", LATEST)).toEqual({
+  it("passes local through only when allowLocal is enabled", () => {
+    expect(
+      resolveRef("local/home", LATEST, ALLOWED_TAGS, { allowLocal: true }),
+    ).toEqual({
       ref: "local",
       refParam: "local",
     });
+    expect(
+      resolveRef("local/home", LATEST, ALLOWED_TAGS, { allowLocal: false }),
+    ).toEqual({
+      ref: LATEST,
+    });
+    expect(() =>
+      resolveRef(undefined, LATEST, ALLOWED_TAGS, {
+        routeRefParam: "local",
+        allowLocal: false,
+      }),
+    ).toThrow(DocNotFoundError);
   });
 
-  it("recognizes semver segments", () => {
-    expect(resolveRef("6.28.0/start/tutorial", LATEST)).toEqual({
+  it("recognizes allowed semver segments", () => {
+    expect(resolveRef("6.28.0/start/tutorial", LATEST, ALLOWED_TAGS)).toEqual({
       ref: "6.28.0",
       refParam: "6.28.0",
     });
-    expect(resolveRef("7.15.1", LATEST)).toEqual({
+    expect(resolveRef("6.2.0/start/tutorial", LATEST, ALLOWED_TAGS)).toEqual({
+      ref: "6.2.0",
+      refParam: "6.2.0",
+    });
+    expect(resolveRef("7.15.1", LATEST, ALLOWED_TAGS)).toEqual({
       ref: "7.15.1",
       refParam: "7.15.1",
     });
   });
 
+  it("rejects semver segments not present in the allowed tags list", () => {
+    expect(() =>
+      resolveRef("9.9.9/start/tutorial", LATEST, ALLOWED_TAGS),
+    ).toThrow(DocNotFoundError);
+    expect(() =>
+      resolveRef("7.15.1+build.1/home", LATEST, ALLOWED_TAGS),
+    ).toThrow(DocNotFoundError);
+    expect(() => resolveRef("v7.15.1/home", LATEST, ALLOWED_TAGS)).toThrow(
+      DocNotFoundError,
+    );
+  });
+
   it("prefers the route :ref param over the splat", () => {
-    expect(resolveRef("anything", LATEST, "6.30.3")).toEqual({
+    expect(
+      resolveRef("anything", LATEST, ALLOWED_TAGS, { routeRefParam: "6.30.3" }),
+    ).toEqual({
       ref: "6.30.3",
       refParam: "6.30.3",
     });
-    expect(resolveRef(undefined, LATEST, "local")).toEqual({
+    expect(
+      resolveRef(undefined, LATEST, ALLOWED_TAGS, {
+        routeRefParam: "local",
+        allowLocal: true,
+      }),
+    ).toEqual({
       ref: "local",
       refParam: "local",
     });
   });
 
   it("falls back to the default when neither source matches a known segment", () => {
-    expect(resolveRef("start/modes", LATEST)).toEqual({ ref: LATEST });
-    expect(resolveRef("dev/foo", LATEST)).toEqual({ ref: LATEST });
+    expect(resolveRef("start/modes", LATEST, ALLOWED_TAGS)).toEqual({
+      ref: LATEST,
+    });
+    expect(resolveRef("dev/foo", LATEST, ALLOWED_TAGS)).toEqual({
+      ref: LATEST,
+    });
   });
 });
 
@@ -253,6 +299,30 @@ describe("buildDocPaths", () => {
         githubPath:
           "https://raw.githubusercontent.com/remix-run/react-router/refs/tags/react-router@6.28.0/CHANGELOG.md",
       });
+    });
+
+    it("rejects path traversal and malformed doc slugs", () => {
+      expect(() =>
+        buildDocPaths(
+          "/../../../other/fork/main/doc",
+          "../../../other/fork/main/doc",
+          LATEST,
+          undefined,
+        ),
+      ).toThrow(DocNotFoundError);
+
+      expect(() =>
+        buildDocPaths(
+          "/start/..%2f..%2fother",
+          "start/..%2f..%2fother",
+          LATEST,
+          undefined,
+        ),
+      ).toThrow(DocNotFoundError);
+
+      expect(() =>
+        buildDocPaths("/start/foo\\bar", "start/foo\\bar", LATEST, undefined),
+      ).toThrow(DocNotFoundError);
     });
   });
 });

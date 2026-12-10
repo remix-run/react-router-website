@@ -28,7 +28,6 @@
     "dotenv": "17.4.2",
     "escape-goat": "4.0.0",
     "front-matter": "4.0.2",
-    "gray-matter": "4.0.3",
     "hast-util-from-html": "2.0.3",
     "hast-util-to-html": "9.0.5",
     "isbot": "5.1.39",

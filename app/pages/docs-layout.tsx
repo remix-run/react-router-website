@@ -10,6 +10,7 @@ import { Header } from "~/components/docs-header/docs-header";
 import { getHeaderData } from "~/components/docs-header/data.server";
 import { getRepoDocsMenu, getRepoTags } from "~/modules/gh-docs/.server";
 import { getLatestMajorVersions } from "~/modules/gh-docs/.server/tags";
+import { isLocalRefAllowed } from "~/modules/gh-docs/.server/repo-allowlist";
 import { resolveRef } from "~/modules/gh-docs/.server/doc-url-parser";
 import { CACHE_CONTROL, setDocCacheControl } from "~/http";
 import { toDocErrorResponse } from "~/modules/gh-docs/.server/errors";
@@ -32,15 +33,19 @@ export const middleware: MiddlewareFunction[] = [
   async ({ url, params }) => {
     if (!params.ref) return;
 
+    let allowLocal = isLocalRefAllowed();
     let refVersion = semver.parse(params.ref);
-    if (params.ref !== "local" && !refVersion) {
+    if ((params.ref !== "local" || !allowLocal) && !refVersion) {
       throw new Response("Not Found", {
         status: 404,
         headers: { "Cache-Control": CACHE_CONTROL.none },
       });
     }
 
-    if (params.ref === "local" || (refVersion && refVersion.major >= 7)) {
+    if (
+      (params.ref === "local" && allowLocal) ||
+      (refVersion && refVersion.major >= 7)
+    ) {
       let pathname = url.pathname;
       if (!pathname.endsWith("/")) {
         pathname += "/";
@@ -62,7 +67,15 @@ export async function loader({ params }: Route.LoaderArgs) {
   if (!tags) throw toDocErrorResponse(new Error("No tags"));
   let latestVersion = getLatestMajorVersions(tags)[0];
 
-  let { ref, refParam } = resolveRef(params["*"], latestVersion, params.ref);
+  let resolved;
+  try {
+    resolved = resolveRef(params["*"], latestVersion, tags, {
+      routeRefParam: params.ref,
+    });
+  } catch (error) {
+    throw toDocErrorResponse(error);
+  }
+  let { ref, refParam } = resolved;
 
   let [menu, header] = await Promise.all([
     getRepoDocsMenu(ref),

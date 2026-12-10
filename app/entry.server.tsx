@@ -6,6 +6,7 @@ import type {
 import { isRouteErrorResponse, ServerRouter } from "react-router";
 import { isbot } from "isbot";
 import { renderToReadableStream } from "react-dom/server";
+import { CACHE_CONTROL } from "./http";
 
 export const streamTimeout = 5_000;
 
@@ -37,6 +38,10 @@ export default async function handleRequest(
   routerContext: EntryContext,
   _loadContext: RouterContextProvider,
 ) {
+  if (responseStatusCode >= 400) {
+    responseHeaders.set("Cache-Control", CACHE_CONTROL.none);
+  }
+
   // https://httpwg.org/specs/rfc9110.html#HEAD
   if (request.method.toUpperCase() === "HEAD") {
     return new Response(null, {
@@ -54,6 +59,7 @@ export default async function handleRequest(
       signal: AbortSignal.timeout(streamTimeout + 1000),
       onError(error: unknown) {
         responseStatusCode = 500;
+        responseHeaders.set("Cache-Control", CACHE_CONTROL.none);
         // Log streaming rendering errors from inside the shell. Don't log
         // errors encountered during initial shell rendering since they'll
         // reject and get logged in handleDocumentRequest.

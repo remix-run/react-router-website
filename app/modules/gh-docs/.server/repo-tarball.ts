@@ -3,6 +3,13 @@ import invariant from "tiny-invariant";
 import path from "path";
 import * as tar from "tar";
 import { DocNotFoundError } from "./errors";
+import {
+  assertAllowedRepo,
+  isLocalRefAllowed,
+  resolveGitRefPath,
+} from "./repo-allowlist";
+
+const GITHUB_ORIGIN = "https://github.com";
 
 /**
  * Fetches a repo tarball from GitHub or your local repo as a tarball in
@@ -15,20 +22,38 @@ export async function getRepoTarball(
   repo: string,
   ref: string,
 ): Promise<Uint8Array> {
+  let [owner, repoName] = assertAllowedRepo(repo);
+
   if (ref === "local") {
+    if (!isLocalRefAllowed()) {
+      throw new DocNotFoundError("Local ref is only available in development");
+    }
     return getLocalTarball();
   }
 
-  let tarballURL = `https://github.com/${repo}/archive/${ref}.tar.gz`;
+  let gitRefPath = resolveGitRefPath(ref);
+  if (!gitRefPath) {
+    throw new DocNotFoundError(`Invalid ref: ${ref}`);
+  }
+
+  let expectedPrefix = `/${owner}/${repoName}/archive/`;
+  let url = new URL(`${expectedPrefix}${gitRefPath}.tar.gz`, GITHUB_ORIGIN);
+  if (
+    url.origin !== GITHUB_ORIGIN ||
+    !url.pathname.startsWith(expectedPrefix)
+  ) {
+    throw new DocNotFoundError(`Invalid ref: ${ref}`);
+  }
+
   // Don't let a slow GitHub hold requests (and their buffers) open forever
-  let res = await fetch(tarballURL, { signal: AbortSignal.timeout(30_000) });
+  let res = await fetch(url.href, { signal: AbortSignal.timeout(30_000) });
 
   if (res.status === 404) {
-    throw new DocNotFoundError(`Could not find ${tarballURL}`);
+    throw new DocNotFoundError(`Could not find ${url.href}`);
   }
 
   if (!res.ok) {
-    throw new Error(`Could not fetch ${tarballURL}: ${res.status}`);
+    throw new Error(`Could not fetch ${url.href}: ${res.status}`);
   }
 
   return new Uint8Array(await res.arrayBuffer());
