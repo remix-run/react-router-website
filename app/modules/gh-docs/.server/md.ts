@@ -14,6 +14,7 @@ import type * as Unist from "unist";
 import type * as Shiki from "shiki";
 import type * as Unified from "unified";
 import themeJson from "../../../../data/base16.json";
+import { sanitizeDocHtml } from "./sanitize-html";
 
 export interface ProcessorOptions {
   resolveHref?(href: string): string;
@@ -25,14 +26,16 @@ export async function processMarkdown(
   options?: ProcessorOptions,
 ) {
   processor = processor || (await getProcessor(options));
-  let { attributes, body: raw } = parseFrontMatter(content);
+  let { attributes, body: raw } = parseFrontMatter(content, {
+    allowUnsafe: false,
+  });
 
   // Create a new VFile with the content and add frontmatter to its data
   let result = await processor.process({
     value: raw,
     data: { matter: attributes }, // This will be available to all plugins
   });
-  let html = result.value.toString();
+  let html = sanitizeDocHtml(result.value.toString());
   return { attributes, raw, html };
 }
 

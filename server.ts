@@ -12,6 +12,7 @@ import { createRequestHandler } from "react-router";
 import { withClientAddress } from "./server/client-address.ts";
 import { ignoreAcceptOnDataRequests } from "./server/data-request.ts";
 import { rateLimit } from "./server/rate-limit.ts";
+import { withNormalizedRequest } from "./server/request-headers.ts";
 
 const PORT = Number.parseInt(process.env.PORT || "3000", 10);
 const MODE = process.env.NODE_ENV === "test" ? "test" : "production";
@@ -86,16 +87,23 @@ const router = createRouter({
 });
 
 const server = http.createServer(
-  createRequestListener(
-    async (request, client) => {
-      try {
-        return await router.fetch(withClientAddress(request, client.address));
-      } catch (error) {
-        console.error(error);
-        return new Response("Internal Server Error", { status: 500 });
-      }
-    },
-    { trustProxy: true },
+  withNormalizedRequest(
+    createRequestListener(
+      async (request, client) => {
+        try {
+          return await router.fetch(withClientAddress(request, client.address));
+        } catch (error) {
+          console.error(error);
+          return new Response("Internal Server Error", {
+            status: 500,
+            headers: {
+              "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            },
+          });
+        }
+      },
+      { trustProxy: true },
+    ),
   ),
 );
 

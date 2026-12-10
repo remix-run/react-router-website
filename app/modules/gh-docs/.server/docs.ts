@@ -1,6 +1,6 @@
 import { processMarkdown } from "~/modules/gh-docs/.server/md";
 import LRUCache from "lru-cache";
-import parseYamlHeader from "gray-matter";
+import parseFrontMatter from "front-matter";
 import invariant from "tiny-invariant";
 import { getRepoContent } from "./repo-content";
 import { getRepoTarball } from "./repo-tarball";
@@ -104,12 +104,14 @@ function parseAttrs(
   md: string,
   filename: string,
 ): { content: string; attrs: Doc["attrs"] } {
-  let { data, content } = parseYamlHeader(md);
+  let { attributes, body } = parseFrontMatter<Record<string, unknown>>(md, {
+    allowUnsafe: false,
+  });
   return {
-    content,
+    content: body,
     attrs: {
       title: filename,
-      ...data,
+      ...(isPlainObject(attributes) ? attributes : {}),
     },
   };
 }

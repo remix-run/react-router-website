@@ -1,10 +1,12 @@
 import semver from "semver";
+import { DocNotFoundError } from "./errors";
+import { assertSafeDocSlug, isLocalRefAllowed } from "./repo-allowlist";
 
 /**
  * URL segment ↔ GitHub ref mapping:
  * - "main"  → main branch — unreleased docs
  * - "local" → "local" branch (dev only)
- * - semver  → tagged release
+ * - semver  → tagged release present in `allowedTags`
  * - no segment → `defaultRef` (typically the latest released tag)
  */
 export interface ResolvedRef {
@@ -17,22 +19,53 @@ export interface ResolvedRef {
   refParam?: string;
 }
 
+export interface ResolveRefOptions {
+  routeRefParam?: string;
+  allowLocal?: boolean;
+}
+
 /**
- * Resolves the GitHub ref + URL-facing segment from a splat / `:ref` param.
+ * Resolves the GitHub ref + URL-facing segment from a splat / `:ref` param,
+ * validating semver refs against the repository's known release tags.
  *
- * Pass `routeRefParam` when the route uses `/:ref` (the v6 layout). Otherwise
- * the first segment of the splat is inspected.
+ * Pass `options.routeRefParam` when the route uses `/:ref` (the v6 layout).
+ * Otherwise the first segment of the splat is inspected.
  */
 export function resolveRef(
   splat: string | undefined,
   defaultRef: string,
-  routeRefParam?: string,
+  allowedTags: ReadonlyArray<string>,
+  options: ResolveRefOptions = {},
 ): ResolvedRef {
+  let { routeRefParam, allowLocal = isLocalRefAllowed() } = options;
   let segment = routeRefParam ?? splat?.split("/")[0] ?? "";
 
   if (segment === "main") return { ref: "main", refParam: "main" };
-  if (segment === "local") return { ref: "local", refParam: "local" };
-  if (semver.valid(segment)) return { ref: segment, refParam: segment };
+
+  if (segment === "local") {
+    if (allowLocal) {
+      return { ref: "local", refParam: "local" };
+    }
+    if (routeRefParam !== undefined) {
+      throw new DocNotFoundError(`Unknown ref: ${segment}`);
+    }
+    return { ref: defaultRef };
+  }
+
+  if (semver.valid(segment)) {
+    let clean = semver.clean(segment);
+    let allowedVersions = new Set(
+      allowedTags.map((tag) => semver.clean(tag)).filter(Boolean),
+    );
+    if (clean && segment === clean && allowedVersions.has(clean)) {
+      return { ref: clean, refParam: segment };
+    }
+    throw new DocNotFoundError(`Unknown ref: ${segment}`);
+  }
+
+  if (routeRefParam !== undefined) {
+    throw new DocNotFoundError(`Unknown ref: ${routeRefParam}`);
+  }
 
   return { ref: defaultRef };
 }
@@ -53,9 +86,14 @@ export function buildDocPaths(
   } else if (pathname.endsWith("/home")) {
     slug = "docs/index";
   } else {
-    let docsPath = refParam ? splat.replace(`${refParam}/`, "") : splat;
+    let docsPath =
+      refParam && splat.startsWith(`${refParam}/`)
+        ? splat.slice(refParam.length + 1)
+        : splat;
     slug = `docs/${docsPath}`;
   }
+
+  assertSafeDocSlug(slug);
 
   return {
     slug,

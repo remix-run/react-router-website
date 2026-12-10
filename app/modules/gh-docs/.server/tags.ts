@@ -2,11 +2,13 @@ import LRUCache from "lru-cache";
 import parseLinkHeader from "parse-link-header";
 import semver from "semver";
 import { octokit } from "./github";
+import { assertAllowedRepo } from "./repo-allowlist";
 
 /**
  * Fetches the repo tags
  */
 export async function getTags(repo: string) {
+  assertAllowedRepo(repo);
   return tagsCache.fetch(repo);
 }
 

@@ -60,6 +60,7 @@ export function rateLimit(options: RateLimitOptions): Middleware {
         new Response("Too Many Requests", {
           status: 429,
           headers: {
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
             "Retry-After": String(resetSeconds),
           },
         }),

@@ -22,8 +22,15 @@ export const handleMarkdownRequest: MiddlewareFunction = async ({
 
   let latestVersion = getLatestMajorVersions(tags)[0];
   let splat = url.pathname.replace(/^\//, "");
-  let { ref, refParam } = resolveRef(splat, latestVersion);
-  let { slug } = buildDocPaths(url.pathname, splat, ref, refParam);
+  let ref: string;
+  let slug: string;
+  try {
+    let resolved = resolveRef(splat, latestVersion, tags);
+    ref = resolved.ref;
+    ({ slug } = buildDocPaths(url.pathname, splat, ref, resolved.refParam));
+  } catch {
+    return;
+  }
 
   let doc = await getRepoDoc(ref, slug).catch(() => undefined);
   if (!doc) return;

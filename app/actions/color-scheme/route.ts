@@ -1,4 +1,5 @@
 import { redirect } from "react-router";
+import { CACHE_CONTROL } from "~/http";
 import { serializeColorScheme } from "./server";
 import type { Route } from "./+types/route";
 import { getColorScheme } from "./components";
@@ -9,7 +10,10 @@ export async function action({ request }: Route.ActionArgs) {
   let returnTo = safeRedirect(formData.get("returnTo"));
 
   if (!colorScheme) {
-    throw new Response("Bad Request", { status: 400 });
+    throw new Response("Bad Request", {
+      status: 400,
+      headers: { "Cache-Control": CACHE_CONTROL.none },
+    });
   }
 
   return redirect(returnTo, {

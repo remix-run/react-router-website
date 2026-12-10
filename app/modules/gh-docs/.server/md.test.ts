@@ -44,4 +44,57 @@ export default function App() {
     expect($(lines[10]).attr("data-add")).toBe("");
     expect($(lines[10]).text()).toMatch(/^      <NewLink/);
   });
+
+  it("strips unsafe HTML elements, event handlers, and script URLs", async () => {
+    let { html } = await processMarkdown(`
+# Heading
+
+<script>window.__ran = true;</script>
+<iframe src="https://example.com"></iframe>
+<img src="https://example.com/a.png" onerror="alert(1)" alt="safe" />
+<a href="javascript:alert(1)">bad link</a>
+<a href="https://reactrouter.com" onclick="alert(1)">good link</a>
+<svg onload="alert(1)"><use href="https://example.com/evil.svg#x"></use></svg>
+<style>body { display: none; }</style>
+<div style="background:url(javascript:alert(1))">text</div>
+`);
+    let $ = load(html);
+
+    expect($("script")).toHaveLength(0);
+    expect($("iframe")).toHaveLength(0);
+    expect($("style")).toHaveLength(0);
+    expect($("img").attr("src")).toBe("https://example.com/a.png");
+    expect($("img").attr("onerror")).toBeUndefined();
+    let links = $("a").toArray();
+    let badLink = links.find((el) => $(el).text() === "bad link");
+    let goodLink = links.find((el) => $(el).text() === "good link");
+    expect(badLink).toBeDefined();
+    expect($(badLink!).attr("href")).toBeUndefined();
+    expect(goodLink).toBeDefined();
+    expect($(goodLink!).attr("href")).toBe("https://reactrouter.com");
+    expect($(goodLink!).attr("onclick")).toBeUndefined();
+    expect($("svg").attr("onload")).toBeUndefined();
+    expect($("use").attr("href")).toBeUndefined();
+    expect($("div").attr("style")).toBeUndefined();
+  });
+
+  it("preserves custom docs callout blocks and mode compatibility icons", async () => {
+    let { html } = await processMarkdown(`
+[MODES: framework, data]
+
+<docs-info>
+
+This is **important** info.
+
+</docs-info>
+`);
+    let $ = load(html);
+
+    expect($("ul.availability-main")).toHaveLength(1);
+    expect($("ul.availability-main use").first().attr("href")).toBe(
+      "/_docs/mode-icons.svg#framework",
+    );
+    expect($("docs-info")).toHaveLength(1);
+    expect($("docs-info strong").text()).toBe("important");
+  });
 });
