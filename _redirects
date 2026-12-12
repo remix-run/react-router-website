@@ -10,6 +10,7 @@
 /store https://react-router-978be997011001ebb803.o2.myshopify.dev/
 
 /start/library/*                             /start/declarative/*
+/start/framework/custom                      /start/data/custom
 
 /en/main/routers/create-browser-router       https://api.reactrouter.com/v7/functions/react_router.createBrowserRouter.html
 /en/main/routers/create-hash-router          https://api.reactrouter.com/v7/functions/react_router.createHashRouter.html
