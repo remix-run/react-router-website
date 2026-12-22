@@ -5,6 +5,7 @@ import invariant from "tiny-invariant";
 import { getRepoContent } from "./repo-content";
 import { getRepoTarball } from "./repo-tarball";
 import { createTarFileProcessor } from "./tarball";
+import { extractModes } from "./compat-tokens";
 import { load as $ } from "cheerio";
 import { DocNotFoundError } from "./errors";
 
@@ -36,7 +37,6 @@ export type MenuDoc =
 
 export interface Doc extends Omit<MenuDoc, "hasContent"> {
   html: string;
-  md: string;
   headings: {
     headingLevel: string;
     html: string | null;
@@ -44,14 +44,21 @@ export interface Doc extends Omit<MenuDoc, "hasContent"> {
   }[];
 }
 
+interface MenuData {
+  menu: MenuDoc[];
+  /** Every mode used in this version's `[MODES: ...]` lines */
+  modes: string[];
+}
+
 declare global {
-  var menuCache: LRUCache<string, MenuDoc[]>;
+  var menuCache: LRUCache<string, MenuData>;
   var docCache: LRUCache<string, Doc | undefined>;
+  var markdownCache: LRUCache<string, string>;
 }
 
 let NO_CACHE = process.env.NO_CACHE;
 
-global.menuCache ??= new LRUCache<string, MenuDoc[]>({
+global.menuCache ??= new LRUCache<string, MenuData>({
   max: 60,
   ttl: NO_CACHE ? 1 : 300000, // 5 minutes
   allowStale: !NO_CACHE,
@@ -61,8 +68,7 @@ global.menuCache ??= new LRUCache<string, MenuDoc[]>({
       console.log(`Fetching fresh menu: ${cacheKey}`);
       let [repo, ref] = cacheKey.split(":");
       let tarball = await getRepoTarball(repo, ref);
-      let menu = await getMenuFromTarball(tarball);
-      return menu;
+      return getMenuFromTarball(tarball);
     }),
 });
 
@@ -97,7 +103,22 @@ export async function getMenu(
   repo: string,
   ref: string,
 ): Promise<MenuDoc[] | undefined> {
-  return menuCache.fetch(`${repo}:${ref}`);
+  let data = await menuCache.fetch(`${repo}:${ref}`);
+  return data?.menu;
+}
+
+async function getDocsModes(
+  repo: string,
+  ref: string,
+): Promise<string[] | undefined> {
+  try {
+    let data = await menuCache.fetch(`${repo}:${ref}`);
+    return data?.modes;
+  } catch (error) {
+    // The page is still useful with the default pills
+    console.error(`Could not get docs modes for ${repo}@${ref}`, error);
+    return undefined;
+  }
 }
 
 function parseAttrs(
@@ -131,14 +152,37 @@ global.docCache ??= new LRUCache<string, Doc | undefined>({
   fetchMethod: fetchDoc,
 });
 
-async function fetchDoc(key: string): Promise<Doc> {
+/**
+ * Raw markdown for `.md` requests. It's separate from `docCache` so that they
+ * don't render HTML or download the repo tarball to find the docs' modes.
+ */
+global.markdownCache ??= new LRUCache<string, string>({
+  max: 300,
+  ttl: NO_CACHE ? 1 : 1000 * 60 * 5, // 5 minutes
+  allowStale: !NO_CACHE,
+  noDeleteOnFetchRejection: true,
+  fetchMethod: fetchMarkdown,
+});
+
+async function fetchMarkdown(key: string): Promise<string> {
   let [repo, ref, slug] = key.split(":");
   let filename = `${slug}.md`;
   let md = await getRepoContent(repo, ref, filename);
   if (md === null) {
     throw new DocNotFoundError(`Could not find ${filename} in ${repo}@${ref}`);
   }
-  let { html, attributes } = await processMarkdown(md);
+  return md;
+}
+
+async function fetchDoc(key: string): Promise<Doc> {
+  let [repo, ref, slug] = key.split(":");
+  let filename = `${slug}.md`;
+  let md = await fetchMarkdown(key);
+  // Finding the modes can require downloading the repo tarball, so skip it for
+  // docs without any pills to render
+  let docsModes =
+    extractModes(md).length > 0 ? await getDocsModes(repo, ref) : undefined;
+  let { html, attributes } = await processMarkdown(md, { docsModes });
   let attrs: MenuDocAttributes = { title: filename };
   if (isPlainObject(attributes)) {
     attrs = { title: filename, ...attributes };
@@ -146,7 +190,7 @@ async function fetchDoc(key: string): Promise<Doc> {
 
   // sorry, cheerio is so much easier than using rehype stuff.
   let headings = createTableOfContentsFromHeadings(html);
-  return { attrs, filename, html, md, slug, headings, children: [] };
+  return { attrs, filename, html, slug, headings, children: [] };
 }
 
 // create table of contents from h2 and h3 headings
@@ -172,13 +216,26 @@ export async function getDoc(
   return doc;
 }
 
+export async function getDocMarkdown(
+  repo: string,
+  ref: string,
+  slug: string,
+): Promise<string | undefined> {
+  return markdownCache.fetch(`${repo}:${ref}:${slug}`);
+}
+
 /**
  * Exported for unit tests
  */
-export async function getMenuFromTarball(tarball: Uint8Array) {
+export async function getMenuFromTarball(
+  tarball: Uint8Array,
+): Promise<MenuData> {
   let docs: MenuDoc[] = [];
+  let modes = new Set<string>();
   let processFiles = createTarFileProcessor(tarball);
   await processFiles(async ({ filename, content }) => {
+    for (let mode of extractModes(content)) modes.add(mode);
+
     let { attrs, content: md } = parseAttrs(content, filename);
     let slug = makeSlug(filename);
 
@@ -228,7 +285,7 @@ export async function getMenuFromTarball(tarball: Uint8Array) {
     category.children.sort(sortDocs);
   }
 
-  return tree;
+  return { menu: tree, modes: [...modes] };
 }
 
 /**

@@ -97,4 +97,47 @@ This is **important** info.
     expect($("docs-info")).toHaveLength(1);
     expect($("docs-info strong").text()).toBe("important");
   });
+
+  it("renders a pill for each mode the docs use", async () => {
+    let docsModes = ["rsc", "declarative", "data", "framework"];
+    let { html } = await processMarkdown(
+      "[MODES: framework, rsc]\n\n[modes: data]",
+      { docsModes },
+    );
+    let $ = load(html);
+
+    let main = $("ul.availability-main a");
+    expect(main.toArray().map((el) => $(el).text().trim())).toEqual([
+      "Framework",
+      "Data",
+      "Declarative",
+      "RSC",
+    ]);
+    expect(main.eq(3).attr()).toEqual({
+      href: "../../start/modes#rsc-framework-unstable",
+      class: "yes",
+      title: "Available with RSC",
+    });
+    expect(main.eq(3).find("use").attr("href")).toBe(
+      "/_docs/mode-icons.svg#rsc",
+    );
+
+    let small = $("ul.availability-small a");
+    expect(small).toHaveLength(4);
+    expect(small.eq(3).attr("class")).toBe("no");
+    expect(small.eq(3).attr("title")).toBe("Not available with RSC");
+  });
+
+  it("falls back to the three original pills when the docs' modes are unknown", async () => {
+    for (let docsModes of [undefined, []]) {
+      let { html } = await processMarkdown("[MODES: framework, rsc]", {
+        docsModes,
+      });
+      let $ = load(html);
+      let labels = $("ul.availability-main a")
+        .toArray()
+        .map((el) => $(el).text().trim());
+      expect(labels).toEqual(["Framework", "Data", "Declarative"]);
+    }
+  });
 });

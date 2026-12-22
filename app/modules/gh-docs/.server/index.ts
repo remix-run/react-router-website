@@ -1,4 +1,4 @@
-import { getDoc, getMenu } from "./docs";
+import { getDoc, getDocMarkdown, getMenu } from "./docs";
 import { getTags } from "./tags";
 import { fixupRefName } from "./doc-url-parser";
 import { assertAllowedRepo } from "./repo-allowlist";
@@ -19,4 +19,8 @@ export function getRepoDocsMenu(ref: string) {
 
 export function getRepoDoc(ref: string, slug: string) {
   return getDoc(REPO, fixupRefName(ref), slug);
+}
+
+export function getRepoDocMarkdown(ref: string, slug: string) {
+  return getDocMarkdown(REPO, fixupRefName(ref), slug);
 }

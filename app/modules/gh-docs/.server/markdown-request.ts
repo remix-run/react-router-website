@@ -1,7 +1,7 @@
 import { type MiddlewareFunction } from "react-router";
 
 import { CACHE_CONTROL } from "~/http";
-import { getRepoDoc, getRepoTags } from "./index";
+import { getRepoDocMarkdown, getRepoTags } from "./index";
 import { getLatestMajorVersions } from "./tags";
 import { buildDocPaths, resolveRef } from "./doc-url-parser";
 import { estimateTokens, prefersMarkdown } from "./markdown-negotiation";
@@ -32,17 +32,17 @@ export const handleMarkdownRequest: MiddlewareFunction = async ({
     return;
   }
 
-  let doc = await getRepoDoc(ref, slug).catch(() => undefined);
-  if (!doc) return;
+  let md = await getRepoDocMarkdown(ref, slug).catch(() => undefined);
+  if (md === undefined) return;
 
   let headers = new Headers({
     "Content-Type": "text/markdown; charset=utf-8",
     "Cache-Control": CACHE_CONTROL.doc,
-    "X-Markdown-Tokens": String(estimateTokens(doc.md)),
+    "X-Markdown-Tokens": String(estimateTokens(md)),
   });
   if (!viaExtension) headers.append("Vary", "Accept");
 
-  return new Response(request.method === "HEAD" ? null : doc.md, {
+  return new Response(request.method === "HEAD" ? null : md, {
     status: 200,
     headers,
   });

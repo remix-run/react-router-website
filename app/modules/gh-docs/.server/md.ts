@@ -20,11 +20,18 @@ export interface ProcessorOptions {
   resolveHref?(href: string): string;
 }
 
+export interface ProcessMarkdownOptions extends ProcessorOptions {
+  /** Modes used anywhere in this version's docs, determines the pills shown */
+  docsModes?: string[];
+}
+
 let processor: Awaited<ReturnType<typeof getProcessor>>;
 export async function processMarkdown(
   content: string,
-  options?: ProcessorOptions,
+  { docsModes, ...options }: ProcessMarkdownOptions = {},
 ) {
+  // The processor is shared by every version's docs, so per-version values like
+  // `docsModes` have to go through the VFile data below instead of its options
   processor = processor || (await getProcessor(options));
   let { attributes, body: raw } = parseFrontMatter(content, {
     allowUnsafe: false,
@@ -33,7 +40,7 @@ export async function processMarkdown(
   // Create a new VFile with the content and add frontmatter to its data
   let result = await processor.process({
     value: raw,
-    data: { matter: attributes }, // This will be available to all plugins
+    data: { matter: attributes, docsModes }, // This will be available to all plugins
   });
   let html = sanitizeDocHtml(result.value.toString());
   return { attributes, raw, html };
