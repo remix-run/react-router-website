@@ -1,15 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CACHE_CONTROL } from "~/http";
 
-const { getRepoTags, getRepoDoc } = vi.hoisted(() => ({
+const { getRepoTags, getRepoDocMarkdown } = vi.hoisted(() => ({
   getRepoTags: vi.fn<() => Promise<string[] | undefined>>(),
-  getRepoDoc:
-    vi.fn<(ref: string, slug: string) => Promise<{ md: string } | undefined>>(),
+  getRepoDocMarkdown:
+    vi.fn<(ref: string, slug: string) => Promise<string | undefined>>(),
 }));
 
 vi.mock("./index", () => ({
   getRepoTags: () => getRepoTags(),
-  getRepoDoc: (ref: string, slug: string) => getRepoDoc(ref, slug),
+  getRepoDocMarkdown: (ref: string, slug: string) =>
+    getRepoDocMarkdown(ref, slug),
 }));
 
 import { handleMarkdownRequest } from "./markdown-request";
@@ -34,7 +35,7 @@ function call(
 describe("handleMarkdownRequest", () => {
   beforeEach(() => {
     getRepoTags.mockReset().mockResolvedValue([LATEST]);
-    getRepoDoc.mockReset().mockResolvedValue({ md: MD });
+    getRepoDocMarkdown.mockReset().mockResolvedValue(MD);
   });
 
   it("continues for normal browser requests", async () => {
@@ -42,7 +43,7 @@ describe("handleMarkdownRequest", () => {
       accept: "text/html,application/xhtml+xml,*/*;q=0.8",
     });
     expect(res).toBeUndefined();
-    expect(getRepoDoc).not.toHaveBeenCalled();
+    expect(getRepoDocMarkdown).not.toHaveBeenCalled();
   });
 
   it("serves markdown when Accept prefers it", async () => {
@@ -62,16 +63,19 @@ describe("handleMarkdownRequest", () => {
 
   it("resolves ref + slug from the URL for content negotiation", async () => {
     await call("/main/start/installation", { accept: "text/markdown" });
-    expect(getRepoDoc).toHaveBeenCalledWith("main", "docs/start/installation");
+    expect(getRepoDocMarkdown).toHaveBeenCalledWith(
+      "main",
+      "docs/start/installation",
+    );
   });
 
   it("maps /home and /changelog to their special slugs", async () => {
     await call("/home", { accept: "text/markdown" });
-    expect(getRepoDoc).toHaveBeenCalledWith(LATEST, "docs/index");
+    expect(getRepoDocMarkdown).toHaveBeenCalledWith(LATEST, "docs/index");
 
-    getRepoDoc.mockClear();
+    getRepoDocMarkdown.mockClear();
     await call("/changelog", { accept: "text/markdown" });
-    expect(getRepoDoc).toHaveBeenCalledWith(LATEST, "CHANGELOG");
+    expect(getRepoDocMarkdown).toHaveBeenCalledWith(LATEST, "CHANGELOG");
   });
 
   it("serves markdown for the .md suffix without Vary", async () => {
@@ -81,7 +85,10 @@ describe("handleMarkdownRequest", () => {
       "text/markdown; charset=utf-8",
     );
     expect(res!.headers.get("vary")).toBeNull();
-    expect(getRepoDoc).toHaveBeenCalledWith(LATEST, "docs/start/installation");
+    expect(getRepoDocMarkdown).toHaveBeenCalledWith(
+      LATEST,
+      "docs/start/installation",
+    );
   });
 
   it("returns no body for HEAD but keeps the headers", async () => {
@@ -96,7 +103,7 @@ describe("handleMarkdownRequest", () => {
   });
 
   it("continues when the doc does not exist", async () => {
-    getRepoDoc.mockResolvedValue(undefined);
+    getRepoDocMarkdown.mockResolvedValue(undefined);
     let res = await call("/nope", { accept: "text/markdown" });
     expect(res).toBeUndefined();
   });
@@ -105,18 +112,18 @@ describe("handleMarkdownRequest", () => {
     getRepoTags.mockResolvedValue(undefined);
     let res = await call("/start/installation", { accept: "text/markdown" });
     expect(res).toBeUndefined();
-    expect(getRepoDoc).not.toHaveBeenCalled();
+    expect(getRepoDocMarkdown).not.toHaveBeenCalled();
   });
 
   it("continues when GitHub tags reject", async () => {
     getRepoTags.mockRejectedValue(new Error("boom"));
     let res = await call("/start/installation", { accept: "text/markdown" });
     expect(res).toBeUndefined();
-    expect(getRepoDoc).not.toHaveBeenCalled();
+    expect(getRepoDocMarkdown).not.toHaveBeenCalled();
   });
 
   it("continues when the doc lookup throws", async () => {
-    getRepoDoc.mockRejectedValue(new Error("boom"));
+    getRepoDocMarkdown.mockRejectedValue(new Error("boom"));
     let res = await call("/start/installation", { accept: "text/markdown" });
     expect(res).toBeUndefined();
   });

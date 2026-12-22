@@ -37,7 +37,6 @@ export type MenuDoc =
 
 export interface Doc extends Omit<MenuDoc, "hasContent"> {
   html: string;
-  md: string;
   headings: {
     headingLevel: string;
     html: string | null;
@@ -54,6 +53,7 @@ interface MenuData {
 declare global {
   var menuCache: LRUCache<string, MenuData>;
   var docCache: LRUCache<string, Doc | undefined>;
+  var markdownCache: LRUCache<string, string>;
 }
 
 let NO_CACHE = process.env.NO_CACHE;
@@ -152,13 +152,32 @@ global.docCache ??= new LRUCache<string, Doc | undefined>({
   fetchMethod: fetchDoc,
 });
 
-async function fetchDoc(key: string): Promise<Doc> {
+/**
+ * Raw markdown for `.md` requests. It's separate from `docCache` so that they
+ * don't render HTML or download the repo tarball to find the docs' modes.
+ */
+global.markdownCache ??= new LRUCache<string, string>({
+  max: 300,
+  ttl: NO_CACHE ? 1 : 1000 * 60 * 5, // 5 minutes
+  allowStale: !NO_CACHE,
+  noDeleteOnFetchRejection: true,
+  fetchMethod: fetchMarkdown,
+});
+
+async function fetchMarkdown(key: string): Promise<string> {
   let [repo, ref, slug] = key.split(":");
   let filename = `${slug}.md`;
   let md = await getRepoContent(repo, ref, filename);
   if (md === null) {
     throw new DocNotFoundError(`Could not find ${filename} in ${repo}@${ref}`);
   }
+  return md;
+}
+
+async function fetchDoc(key: string): Promise<Doc> {
+  let [repo, ref, slug] = key.split(":");
+  let filename = `${slug}.md`;
+  let md = await fetchMarkdown(key);
   // Finding the modes can require downloading the repo tarball, so skip it for
   // docs without any pills to render
   let docsModes =
@@ -171,7 +190,7 @@ async function fetchDoc(key: string): Promise<Doc> {
 
   // sorry, cheerio is so much easier than using rehype stuff.
   let headings = createTableOfContentsFromHeadings(html);
-  return { attrs, filename, html, md, slug, headings, children: [] };
+  return { attrs, filename, html, slug, headings, children: [] };
 }
 
 // create table of contents from h2 and h3 headings
@@ -195,6 +214,14 @@ export async function getDoc(
   let key = `${repo}:${ref}:${slug}`;
   let doc = await docCache.fetch(key);
   return doc;
+}
+
+export async function getDocMarkdown(
+  repo: string,
+  ref: string,
+  slug: string,
+): Promise<string | undefined> {
+  return markdownCache.fetch(`${repo}:${ref}:${slug}`);
 }
 
 /**

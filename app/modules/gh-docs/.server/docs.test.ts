@@ -3,7 +3,7 @@ import fs from "fs";
 import os from "os";
 import * as tar from "tar";
 import { load } from "cheerio";
-import { getDoc, getMenu, getMenuFromTarball } from "./docs";
+import { getDoc, getDocMarkdown, getMenu, getMenuFromTarball } from "./docs";
 import { getRepoContent } from "./repo-content";
 import { getRepoTarball } from "./repo-tarball";
 
@@ -70,6 +70,7 @@ describe("mode pills", () => {
   beforeEach(() => {
     menuCache.clear();
     docCache.clear();
+    markdownCache.clear();
     vi.mocked(getRepoContent).mockReset().mockResolvedValue(PAGE);
     vi.mocked(getRepoTarball).mockReset();
   });
@@ -119,6 +120,11 @@ describe("mode pills", () => {
       "Declarative",
     ]);
     consoleError.mockRestore();
+  });
+
+  it("does not download the tarball for raw markdown", async () => {
+    expect(await getDocMarkdown(REPO, "main", "docs/page")).toBe(PAGE);
+    expect(getRepoTarball).not.toHaveBeenCalled();
   });
 
   it("does not download the tarball for docs without pills", async () => {
