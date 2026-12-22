@@ -1,20 +1,9 @@
 import type { Plugin } from "unified";
 import type { Root } from "mdast";
 import type { Element } from "hast";
-import semver from "semver";
 import { visit } from "unist-util-visit";
 import { fromHtml } from "hast-util-from-html";
 import { toHtml } from "hast-util-to-html";
-
-// Placeholder until the RSC docs release version is finalized
-export const RSC_MODE_MIN_VERSION = "8.6.0";
-
-export function shouldShowRscMode(ref: string | undefined): boolean {
-  if (!ref) return false;
-  if (ref === "main" || ref === "local") return true;
-  let version = semver.parse(ref.replace(/^react-router@/, ""));
-  return version !== null && semver.gte(version, RSC_MODE_MIN_VERSION);
-}
 
 interface CompatOptions {
   baseUrl?: string;
@@ -39,17 +28,39 @@ const MODES: readonly ModeDefinition[] = [
   { id: "rsc", label: "RSC", hash: "rsc-framework-unstable", icon: "rsc" },
 ];
 
+// Used when we don't know which modes a version's docs use
+const DEFAULT_MODES = ["framework", "data", "declarative"];
+
+const MODES_REGEX = /^\[MODES:\s*([^\]]+)\]$/;
+const MODES_SMALL_REGEX = /^\[modes:\s*([^\]]+)\]$/;
+
+function parseModes(list: string): string[] {
+  return list
+    .split(",")
+    .map((mode) => mode.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Finds every mode used in the `[MODES: ...]` and `[modes: ...]` lines of a
+ * markdown file.
+ */
+export function extractModes(md: string): string[] {
+  let modes = [MODES_REGEX, MODES_SMALL_REGEX].flatMap((regex) =>
+    [...md.matchAll(new RegExp(regex, "gm"))].flatMap((match) =>
+      parseModes(match[1]),
+    ),
+  );
+  return [...new Set(modes)];
+}
+
 function renderModeItems(
   availableItems: string[],
   baseUrl: string,
-  showRscMode: boolean,
+  docsModes: string[],
   showLabel: boolean,
 ): string {
-  const visibleModes = showRscMode
-    ? MODES
-    : MODES.filter((mode) => mode.id !== "rsc");
-
-  return visibleModes
+  return MODES.filter((mode) => docsModes.includes(mode.id))
     .map((mode) => {
       const available = availableItems.includes(mode.id);
       const className = available ? "yes" : "no";
@@ -64,30 +75,28 @@ function renderModeItems(
 
 function createCompatList(
   availableItems: string[],
-  baseUrl: string = "../../start/modes",
-  showRscMode: boolean = false,
+  baseUrl: string,
+  docsModes: string[],
 ): Element {
-  const html = `<ul class="availability-main">${renderModeItems(availableItems, baseUrl, showRscMode, true)}</ul>`;
+  const html = `<ul class="availability-main">${renderModeItems(availableItems, baseUrl, docsModes, true)}</ul>`;
   return fromHtml(html, { fragment: true }).children[0] as Element;
 }
 
 function createSmallCompatList(
   availableItems: string[],
-  baseUrl: string = "../../start/modes",
-  showRscMode: boolean = false,
+  baseUrl: string,
+  docsModes: string[],
 ): Element {
-  const html = `<ul class="availability-small">${renderModeItems(availableItems, baseUrl, showRscMode, false)}</ul>`;
+  const html = `<ul class="availability-small">${renderModeItems(availableItems, baseUrl, docsModes, false)}</ul>`;
   return fromHtml(html, { fragment: true }).children[0] as Element;
 }
-
-const MODES_REGEX = /^\[MODES:\s*([^\]]+)\]$/;
-const MODES_SMALL_REGEX = /^\[modes:\s*([^\]]+)\]$/;
 
 const remarkCompatLists: Plugin<[CompatOptions?], Root> = () => {
   const baseUrl = "../../start/modes";
 
   return (tree, file) => {
-    const showRscMode = Boolean(file.data.showRscMode);
+    const fileModes = file.data.docsModes as string[] | undefined;
+    const docsModes = fileModes?.length ? fileModes : DEFAULT_MODES;
 
     visit(tree, "paragraph", (node, index, parent) => {
       if (!parent || typeof index === "undefined" || node.children.length !== 1)
@@ -101,14 +110,11 @@ const remarkCompatLists: Plugin<[CompatOptions?], Root> = () => {
       const matchSmall = text.match(MODES_SMALL_REGEX);
 
       if (matchBig || matchSmall) {
-        const modes = (matchBig || matchSmall)![1]
-          .split(",")
-          .map((mode) => mode.trim())
-          .filter(Boolean);
+        const modes = parseModes((matchBig || matchSmall)![1]);
 
         const compatList = matchBig
-          ? createCompatList(modes, baseUrl, showRscMode)
-          : createSmallCompatList(modes, baseUrl, showRscMode);
+          ? createCompatList(modes, baseUrl, docsModes)
+          : createSmallCompatList(modes, baseUrl, docsModes);
 
         // Replace the paragraph node with our HTML node
         parent.children.splice(index, 1, {

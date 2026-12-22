@@ -2,12 +2,18 @@ import path from "path";
 import fs from "fs";
 import os from "os";
 import * as tar from "tar";
-import { getMenuFromTarball } from "./docs";
+import { load } from "cheerio";
+import { getDoc, getMenu, getMenuFromTarball } from "./docs";
+import { getRepoContent } from "./repo-content";
+import { getRepoTarball } from "./repo-tarball";
+
+vi.mock("./repo-content", () => ({ getRepoContent: vi.fn() }));
+vi.mock("./repo-tarball", () => ({ getRepoTarball: vi.fn() }));
 
 describe("getMenuFromTarball", () => {
   it("sorts the menu with children and stuff", async () => {
     let tarball = await getFixtureTarball();
-    let menu = await getMenuFromTarball(tarball);
+    let { menu } = await getMenuFromTarball(tarball);
 
     // removes `index.md` so only 2, not 3
     expect(menu.length).toBe(2);
@@ -43,7 +49,7 @@ describe("getMenuFromTarball", () => {
       let tarball = new Uint8Array(fs.readFileSync(tarPath));
 
       (globalThis as Record<string, unknown>).__frontmatterExecuted = false;
-      let menu = await getMenuFromTarball(tarball);
+      let { menu } = await getMenuFromTarball(tarball);
 
       expect(
         (globalThis as Record<string, unknown>).__frontmatterExecuted,
@@ -56,6 +62,90 @@ describe("getMenuFromTarball", () => {
     }
   });
 });
+
+describe("mode pills", () => {
+  const REPO = "remix-run/react-router";
+  const PAGE = "[MODES: framework, data]";
+
+  beforeEach(() => {
+    menuCache.clear();
+    docCache.clear();
+    vi.mocked(getRepoContent).mockReset().mockResolvedValue(PAGE);
+    vi.mocked(getRepoTarball).mockReset();
+  });
+
+  async function getPills(ref: string) {
+    let doc = await getDoc(REPO, ref, "docs/page");
+    let $ = load(doc!.html);
+    return $("ul.availability-main a")
+      .toArray()
+      .map((el) => $(el).text().trim());
+  }
+
+  it("shows the modes used by each version's docs", async () => {
+    let withRsc = await createTarball({
+      "page.md": PAGE,
+      "other.md": "# Other\n\n[modes: declarative, rsc]\n\nText",
+    });
+    let withoutRsc = await createTarball({
+      "page.md": PAGE,
+      "other.md": "[MODES: declarative]\n\nInline [MODES: rsc] is ignored",
+    });
+    vi.mocked(getRepoTarball).mockImplementation(async (_, ref) =>
+      ref === "main" ? withRsc : withoutRsc,
+    );
+
+    // concurrent, since every version shares one markdown processor
+    let [main, release] = await Promise.all([
+      getPills("main"),
+      getPills("react-router@8.5.5"),
+    ]);
+    expect(main).toEqual(["Framework", "Data", "Declarative", "RSC"]);
+    expect(release).toEqual(["Framework", "Data", "Declarative"]);
+
+    // shares the menu's cache entry
+    let menu = await getMenu(REPO, "main");
+    expect(menu?.map((doc) => doc.slug)).toEqual(["other", "page"]);
+    expect(getRepoTarball).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the original modes when the lookup fails", async () => {
+    let consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getRepoTarball).mockRejectedValue(new Error("GitHub is down"));
+
+    expect(await getPills("main")).toEqual([
+      "Framework",
+      "Data",
+      "Declarative",
+    ]);
+    consoleError.mockRestore();
+  });
+
+  it("does not download the tarball for docs without pills", async () => {
+    vi.mocked(getRepoContent).mockResolvedValue("# Changelog");
+
+    await getDoc(REPO, "main", "CHANGELOG");
+    expect(getRepoTarball).not.toHaveBeenCalled();
+  });
+});
+
+async function createTarball(
+  docs: Record<string, string>,
+): Promise<Uint8Array> {
+  let tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rr-docs-test-"));
+  try {
+    let docsDir = path.join(tempDir, "repo-main", "docs");
+    fs.mkdirSync(docsDir, { recursive: true });
+    for (let [name, content] of Object.entries(docs)) {
+      fs.writeFileSync(path.join(docsDir, name), content);
+    }
+    let tarPath = path.join(tempDir, "test.tgz");
+    await tar.c({ gzip: true, file: tarPath, cwd: tempDir }, ["repo-main"]);
+    return new Uint8Array(fs.readFileSync(tarPath));
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
 
 async function getFixtureTarball(): Promise<Uint8Array> {
   let fixturePath = path.join(__dirname, "__fixture__");
