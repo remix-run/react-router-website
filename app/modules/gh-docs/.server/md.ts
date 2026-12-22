@@ -14,10 +14,12 @@ import type * as Unist from "unist";
 import type * as Shiki from "shiki";
 import type * as Unified from "unified";
 import themeJson from "../../../../data/base16.json";
+import { shouldShowRscMode } from "./compat-tokens";
 import { sanitizeDocHtml } from "./sanitize-html";
 
 export interface ProcessorOptions {
   resolveHref?(href: string): string;
+  ref?: string;
 }
 
 let processor: Awaited<ReturnType<typeof getProcessor>>;
@@ -33,7 +35,10 @@ export async function processMarkdown(
   // Create a new VFile with the content and add frontmatter to its data
   let result = await processor.process({
     value: raw,
-    data: { matter: attributes }, // This will be available to all plugins
+    data: {
+      matter: attributes,
+      showRscMode: shouldShowRscMode(options?.ref),
+    }, // This will be available to all plugins
   });
   let html = sanitizeDocHtml(result.value.toString());
   return { attributes, raw, html };

@@ -1,6 +1,7 @@
 import { load } from "cheerio";
 import { describe, expect, it } from "vitest";
 
+import { RSC_MODE_MIN_VERSION } from "./compat-tokens";
 import { processMarkdown } from "./md";
 
 describe("processMarkdown", () => {
@@ -96,5 +97,92 @@ This is **important** info.
     );
     expect($("docs-info")).toHaveLength(1);
     expect($("docs-info strong").text()).toBe("important");
+  });
+
+  it("renders the RSC mode pill with yes/no state on eligible refs", async () => {
+    for (let ref of [
+      "main",
+      "local",
+      `react-router@${RSC_MODE_MIN_VERSION}`,
+      RSC_MODE_MIN_VERSION,
+    ]) {
+      let withRsc = await processMarkdown(
+        `
+[MODES: framework, data, rsc]
+
+[modes: framework, rsc]
+`,
+        { ref },
+      );
+      let $withRsc = load(withRsc.html);
+
+      let mainLinks = $withRsc("ul.availability-main li a");
+      expect(mainLinks).toHaveLength(4);
+      let mainRsc = mainLinks.eq(3);
+      expect(mainRsc.attr("href")).toBe(
+        "../../start/modes#rsc-framework-unstable",
+      );
+      expect(mainRsc.attr("class")).toBe("yes");
+      expect(mainRsc.attr("title")).toBe("Available with RSC");
+      expect(mainRsc.text().trim()).toBe("RSC");
+      expect(mainRsc.find("use").attr("href")).toBe(
+        "/_docs/mode-icons.svg#rsc",
+      );
+
+      let smallLinks = $withRsc("ul.availability-small li a");
+      expect(smallLinks).toHaveLength(4);
+      let smallRsc = smallLinks.eq(3);
+      expect(smallRsc.attr("href")).toBe(
+        "../../start/modes#rsc-framework-unstable",
+      );
+      expect(smallRsc.attr("class")).toBe("yes");
+      expect(smallRsc.attr("title")).toBe("Available with RSC");
+      expect(smallRsc.text().trim()).toBe("");
+      expect(smallRsc.find("use").attr("href")).toBe(
+        "/_docs/mode-icons.svg#rsc",
+      );
+
+      let withoutRsc = await processMarkdown(
+        `
+[MODES: declarative]
+
+[modes: data]
+`,
+        { ref },
+      );
+      let $withoutRsc = load(withoutRsc.html);
+
+      let mainNoRsc = $withoutRsc("ul.availability-main li a").eq(3);
+      expect(mainNoRsc.attr("class")).toBe("no");
+      expect(mainNoRsc.attr("title")).toBe("Not available with RSC");
+
+      let smallNoRsc = $withoutRsc("ul.availability-small li a").eq(3);
+      expect(smallNoRsc.attr("class")).toBe("no");
+      expect(smallNoRsc.attr("title")).toBe("Not available with RSC");
+    }
+  });
+
+  it("omits the RSC mode pill on older refs without leaking across cached processor calls", async () => {
+    // Prime the cached processor with an RSC-enabled ref first
+    let newer = await processMarkdown("[MODES: framework, data, rsc]", {
+      ref: "main",
+    });
+    expect(load(newer.html)("ul.availability-main li a")).toHaveLength(4);
+
+    for (let ref of ["react-router@8.5.5", "8.5.5", "v6.2.0", undefined]) {
+      let older = await processMarkdown(
+        `
+[MODES: framework, data, rsc]
+
+[modes: framework, rsc]
+`,
+        ref ? { ref } : undefined,
+      );
+      let $older = load(older.html);
+
+      expect($older("ul.availability-main li a")).toHaveLength(3);
+      expect($older("ul.availability-small li a")).toHaveLength(3);
+      expect($older('use[href="/_docs/mode-icons.svg#rsc"]')).toHaveLength(0);
+    }
   });
 });

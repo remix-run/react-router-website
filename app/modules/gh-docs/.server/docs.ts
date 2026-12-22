@@ -138,7 +138,7 @@ async function fetchDoc(key: string): Promise<Doc> {
   if (md === null) {
     throw new DocNotFoundError(`Could not find ${filename} in ${repo}@${ref}`);
   }
-  let { html, attributes } = await processMarkdown(md);
+  let { html, attributes } = await processMarkdown(md, { ref });
   let attrs: MenuDocAttributes = { title: filename };
   if (isPlainObject(attributes)) {
     attrs = { title: filename, ...attributes };
